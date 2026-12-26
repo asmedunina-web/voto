@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base target="_top">
+<title>ASMed – Vota i nostri post</title>
+<style>:root{--blu:#023465;--verde:#006851;--arancio:#F27321;--fondo:#F6F7FA}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:#17202B;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px 16px 48px}
+h1{color:var(--blu);font-size:26px;line-height:1.2;margin:12px 0}
+h2{color:var(--blu);font-size:17px;margin:22px 0 8px}
+.card{background:#fff;border-radius:16px;padding:18px;box-shadow:0 2px 10px rgba(2,52,101,.08);margin-bottom:14px}
+.barra{height:8px;background:#DDE3EC;border-radius:8px;overflow:hidden;margin:6px 0 14px}
+.barra i{display:block;height:100%;width:0;background:var(--arancio)}
+.piccolo{font-size:13px;color:#5B6776}
+.telaio{background:#E9EDF3;border-radius:14px;min-height:340px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.telaio img{display:block;width:100%;height:auto}
+.striscia{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;border-radius:14px}
+.striscia figure{flex:0 0 88%;min-width:0;margin:0;scroll-snap-align:center;position:relative}
+.striscia img{display:block;width:100%;border-radius:12px}
+.striscia figcaption{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;border-radius:10px;padding:2px 8px}
+.voti{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.scelte{display:flex;gap:8px}
+button{font:inherit;cursor:pointer;border-radius:12px;border:2px solid #C9D2DF;background:#fff;color:var(--blu);padding:11px 8px;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.scelte button{flex:1}
+button[aria-pressed="true"]{background:var(--blu);border-color:var(--blu);color:#fff}
+.principale{width:100%;background:var(--verde);border-color:var(--verde);color:#fff;margin-top:18px;padding:14px}
+.secondario{background:none;border:0;margin-top:8px;width:100%;text-decoration:underline}
+input[type=text],input[type=password],input[type=date],input[type=url],select,textarea{width:100%;font:inherit;border:2px solid #C9D2DF;border-radius:12px;padding:10px;background:#fff;color:inherit}
+textarea{min-height:76px;resize:vertical}
+label{display:block;margin-top:10px;font-weight:600;color:var(--blu)}
+label.riga{display:flex;gap:8px;align-items:flex-start;font-weight:400;color:inherit}
+label.riga input{margin-top:5px}
+.ruoli button{display:block;width:100%;margin-top:8px;text-align:left;padding:13px}
+.informativa{white-space:pre-wrap;font-size:13px;color:#5B6776}
+.errore{color:#A32020;font-weight:600;margin-top:10px}
+[hidden]{display:none!important}</style>
+</head>
+<body>
+<main>
+  <p id="caricamento" class="card">Caricamento…</p>
+  <section id="inizio" class="card" hidden>
+    <h1 id="titolo"></h1>
+    <p id="intro"></p>
+    <p class="piccolo" id="quanti"></p>
+    <label for="nome">Nome</label>
+    <input type="text" id="nome" autocomplete="given-name" maxlength="40">
+    <label for="cognome">Cognome</label>
+    <input type="text" id="cognome" autocomplete="family-name" maxlength="40">
+    <h2>Chi sei?</h2>
+    <div class="ruoli" id="ruoli"></div>
+    <h2>Informativa sui dati</h2>
+    <details><summary>Leggi l’informativa privacy</summary><p class="informativa" id="informativa"></p></details>
+    <label class="riga"><input type="checkbox" id="consenso"><span>Ho letto l’informativa e acconsento al trattamento dei miei dati per questa raccolta.</span></label>
+    <p class="errore" id="erroreInizio" role="alert" hidden></p>
+    <button class="principale" id="via" disabled>Inizia</button>
+  </section>
+
+  <section id="voto" hidden>
+    <div class="piccolo" id="conta"></div>
+    <div class="barra"><i id="riempi"></i></div>
+    <div class="card">
+      <div class="telaio"><img id="copertina" alt="Copertina del post"><span id="attesa" class="piccolo">Carico la copertina…</span></div>
+      <div id="qCop"></div>
+      <div id="resto" hidden>
+        <h2 id="titoloResto"></h2>
+        <div class="striscia" id="striscia"></div>
+        <div id="qPost"></div>
+      </div>
+      <p class="piccolo" id="aiuto"></p>
+      <p class="errore" id="errore" role="alert" hidden></p>
+      <button class="principale" id="avanti" disabled>Salva e vai avanti</button>
+      <button class="secondario" id="indietro">Torna al post precedente</button>
+    </div>
+  </section>
+
+  <section id="fine" class="card" hidden>
+    <h1>Grazie, hai finito!</h1>
+    <p>Tutte le tue risposte sono state salvate.</p>
+    <button class="secondario" id="rivedi">Rivedi l’ultimo post</button>
+  </section>
+</main>
+<script>
+(function () {
+var API_URL = window.API_URL || 'https://script.google.com/macros/s/AKfycbxQsExEk7Um_c3NKqoCrc0Sjp7seWTxAGt5-yo65SNzlVU4XhU0PGFj8PEQxct-bi9L/exec';
+var $ = function (id) { return document.getElementById(id); };
+
+/* Dentro Apps Script usa google.script.run; fuori, fetch senza cookie. */
+function rete(azione, arg, token) {
+  if (window.google && google.script && google.script.run) {
+    return new Promise(function (ok, ko) {
+      google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) {
+        ko(new Error(String(e.message || e).replace(/^Error:\s*/, '')));
+      }).api(azione, arg || {}, token || '');
+    });
+  }
+  return fetch(API_URL, { method: 'POST', credentials: 'omit', body: JSON.stringify({ a: azione, arg: arg || {}, t: token || '' }) })
+    .then(function (r) { if (!r.ok) throw new Error('Server non raggiungibile (' + r.status + ')'); return r.json(); })
+    .then(function (j) {
+      if (j.ok) return j.dati;
+      var e = new Error(j.errore.replace(/^Error:\s*/, '')); e.server = true; throw e;
+    });
+}
+/* Solo per chiamate ripetibili senza effetti doppi. */
+function tenta(azione, arg, token, n) {
+  n = n === undefined ? 2 : n;
+  return rete(azione, arg, token).catch(function (e) {
+    if (e.server || !n || e.message === 'SESSIONE' || e.message === 'REGISTRA') throw e;
+    return new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return tenta(azione, arg, token, n - 1); });
+  });
+}
+
+/* Crea elementi senza mai interpretare testo come HTML. */
+function el(tag, at) {
+  var n = document.createElement(tag), valore;
+  Object.keys(at || {}).forEach(function (k) {
+    if (k === 'text') n.textContent = at[k];
+    else if (k === 'value') valore = at[k];
+    else if (k === 'on') Object.keys(at.on).forEach(function (ev) { n.addEventListener(ev, at.on[ev]); });
+    else if (typeof at[k] === 'boolean') n[k] = at[k];
+    else n.setAttribute(k, at[k]);
+  });
+  for (var i = 2; i < arguments.length; i++) {
+    var c = arguments[i];
+    if (Array.isArray(c)) c.forEach(function (x) { if (x) n.append(x); });
+    else if (c !== null && c !== undefined && c !== false) n.append(c);
+  }
+  if (valore !== undefined) n.value = valore;
+  return n;
+}
+  var CHIAVE = 'asmedVoto2';
+  var stato = carica(), conf = null, ordine = [], i = 0, cache = {}, risp = {};
+
+  function carica() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(CHIAVE)); } catch (e) {}
+    if (s && s.id) return s;
+    var id = '';
+    while (id.length < 20) id += Math.random().toString(36).slice(2);
+    return { id: id.slice(0, 20), nome: '', cognome: '', ruolo: '', consenso: false, risposte: {} };
+  }
+  function ricorda() { try { localStorage.setItem(CHIAVE, JSON.stringify(stato)); } catch (e) {} }
+
+  // ordine casuale, ma stabile per la stessa persona
+  function mescola(lista, seme) {
+    var h = 2166136261;
+    for (var c = 0; c < seme.length; c++) h = Math.imul(h ^ seme.charCodeAt(c), 16777619);
+    function caso() {
+      h = Math.imul(h ^ (h >>> 15), 2246822507);
+      h = Math.imul(h ^ (h >>> 13), 3266489909);
+      return ((h ^= h >>> 16) >>> 0) / 4294967296;
+    }
+    var a = lista.slice();
+    for (var k = a.length - 1; k > 0; k--) {
+      var j = Math.floor(caso() * (k + 1)), t = a[k]; a[k] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function slide(p, da, a) {
+    var k = p.id + ':' + da;
+    if (!cache[k]) {
+      cache[k] = tenta('slide', { id: p.id, da: da, a: a });
+      cache[k].catch(function () { delete cache[k]; });
+    }
+    return cache[k];
+  }
+
+  function errore(dove, t) { $(dove).textContent = t || ''; $(dove).hidden = !t; }
+  function vuota(v) { return v === undefined || v === null || String(v).trim() === ''; }
+  function complete(ambito) {
+    return conf.domande.every(function (d) { return (ambito && d.ambito !== ambito) || !d.obbligatoria || !vuota(risp[d.id]); });
+  }
+
+  function domanda(d) {
+    var box = el('div', {}, el('h2', { text: d.testo }, d.obbligatoria ? null : el('span', { class: 'piccolo', text: ' (facoltativo)' })));
+    if (d.tipo === 'testo') {
+      box.append(el('textarea', { maxlength: '1000', 'data-id': d.id, value: risp[d.id] || '', on: { input: function () { risp[d.id] = this.value; sblocca(); } } }));
+      return box;
+    }
+    var valori = d.tipo === 'voto' ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : ['Sì', 'No'];
+    var gruppo = el('div', { class: d.tipo === 'voto' ? 'voti' : 'scelte', 'data-id': d.id });
+    valori.forEach(function (v) {
+      gruppo.append(el('button', { type: 'button', text: v, 'aria-pressed': String(risp[d.id] === v), on: { click: function () {
+        risp[d.id] = v;
+        Array.from(gruppo.children).forEach(function (b) { b.setAttribute('aria-pressed', String(b.textContent === String(v))); });
+        sblocca();
+      } } }));
+    });
+    box.append(gruppo);
+    return box;
+  }
+
+  function sblocca() {
+    var copertinaOk = complete('copertina'), tutto = complete();
+    $('avanti').disabled = !tutto;
+    $('aiuto').hidden = tutto;
+    $('aiuto').textContent = copertinaOk ? 'Per andare avanti rispondi alle domande obbligatorie sul post.' : 'Rispondi alle domande obbligatorie sulla copertina per vedere il post completo.';
+    if (!copertinaOk || !$('resto').hidden) return;
+    $('resto').hidden = false;
+    var p = ordine[i], box = $('striscia');
+    box.textContent = '';
+    $('titoloResto').textContent = p.n > 1 ? 'Il post completo: scorri le ' + p.n + ' slide' : 'Il post ha una sola immagine, quella qui sopra';
+    box.hidden = p.n < 2;
+    if (p.n < 2) return;
+    box.textContent = 'Carico le slide…';
+    slide(p, 0, 1).then(function (prima) {
+      return slide(p, 1, p.n).then(function (altre) { return prima.concat(altre); });
+    }).then(function (tutte) {
+      if (ordine[i] !== p) return;
+      box.textContent = '';
+      tutte.forEach(function (src, k) {
+        box.append(el('figure', {}, el('img', { src: src, alt: 'Slide ' + (k + 1) }), el('figcaption', { text: (k + 1) + '/' + tutte.length })));
+      });
+    }).catch(function () {
+      if (ordine[i] === p) box.textContent = 'Le slide non si sono caricate: controlla la connessione e ricarica la pagina.';
+    });
+  }
+
+  function mostra() {
+    if (i >= ordine.length) { $('voto').hidden = true; $('inizio').hidden = true; $('fine').hidden = false; return; }
+    var p = ordine[i];
+    $('inizio').hidden = true; $('fine').hidden = true; $('voto').hidden = false;
+    risp = Object.assign({}, stato.risposte[p.id]);
+    $('qCop').textContent = ''; $('qPost').textContent = '';
+    conf.domande.forEach(function (d) { $(d.ambito === 'copertina' ? 'qCop' : 'qPost').append(domanda(d)); });
+    $('conta').textContent = 'Post ' + (i + 1) + ' di ' + ordine.length;
+    $('riempi').style.width = (100 * i / ordine.length) + '%';
+    $('indietro').hidden = i === 0;
+    $('indietro').disabled = false;
+    $('avanti').textContent = i === ordine.length - 1 ? 'Salva e concludi' : 'Salva e vai avanti';
+    $('resto').hidden = true;
+    errore('errore', '');
+    $('copertina').hidden = true; $('attesa').hidden = false; $('attesa').textContent = 'Carico la copertina…';
+    slide(p, 0, 1).then(function (s) {
+      if (ordine[i] !== p) return;
+      $('copertina').src = s[0]; $('copertina').hidden = false; $('attesa').hidden = true;
+      if (ordine[i + 1]) slide(ordine[i + 1], 0, 1).catch(function () {});
+    }).catch(function () {
+      if (ordine[i] === p) $('attesa').textContent = 'La copertina non si è caricata: ricarica la pagina.';
+    });
+    sblocca();
+    window.scrollTo(0, 0);
+  }
+
+  function registra() {
+    return tenta('registra', { votante: stato.id, nome: stato.nome, cognome: stato.cognome, ruolo: stato.ruolo, consenso: stato.consenso });
+  }
+
+  function abilitaVia() {
+    $('via').disabled = !(ordine.length && $('nome').value.trim() && $('cognome').value.trim() && stato.ruolo && $('consenso').checked);
+    $('via').textContent = !ordine.length ? 'Al momento non ci sono post da votare' : Object.keys(stato.risposte).length ? 'Riprendi' : 'Inizia';
+  }
+
+  $('via').onclick = function () {
+    stato.nome = $('nome').value.trim(); stato.cognome = $('cognome').value.trim(); stato.consenso = $('consenso').checked;
+    $('via').disabled = true; $('via').textContent = 'Un momento…'; errore('erroreInizio', '');
+    registra().then(function () {
+      ricorda();
+      i = 0;
+      while (i < ordine.length && stato.risposte[ordine[i].id]) i++;
+      mostra();
+    }).catch(function (e) {
+      errore('erroreInizio', e.message); abilitaVia();
+    });
+  };
+
+  $('avanti').onclick = function () {
+    var p = ordine[i], mie = {};
+    conf.domande.forEach(function (d) { if (!vuota(risp[d.id])) mie[d.id] = risp[d.id]; });
+    $('avanti').disabled = true; $('indietro').disabled = true; $('avanti').textContent = 'Salvo…';
+    errore('errore', '');
+    var dati = { votante: stato.id, post: p.id, risposte: mie };
+    tenta('salva', dati).catch(function (e) {
+      if (e.message !== 'REGISTRA') throw e;
+      return registra().then(function () { return tenta('salva', dati); });
+    }).then(function () {
+      stato.risposte[p.id] = mie; ricorda(); i++; mostra();
+    }).catch(function (e) {
+      $('avanti').disabled = false; $('indietro').disabled = false; $('avanti').textContent = 'Riprova a salvare';
+      errore('errore', 'Risposta non salvata. ' + e.message);
+    });
+  };
+  $('indietro').onclick = function () { if (i > 0) { i--; mostra(); } };
+  $('rivedi').onclick = function () { i = ordine.length - 1; mostra(); };
+  ['nome', 'cognome'].forEach(function (k) { $(k).value = stato[k] || ''; $(k).oninput = abilitaVia; });
+  $('consenso').checked = !!stato.consenso;
+  $('consenso').onchange = abilitaVia;
+
+  tenta('config').then(function (c) {
+    conf = c; ordine = mescola(c.post, stato.id);
+    $('titolo').textContent = c.titolo; $('intro').textContent = c.intro; $('informativa').textContent = c.informativa;
+    $('quanti').textContent = c.post.length + ' post da valutare.';
+    if (c.ruoli.indexOf(stato.ruolo) < 0) stato.ruolo = '';
+    c.ruoli.forEach(function (r) {
+      $('ruoli').append(el('button', { type: 'button', text: r, 'aria-pressed': String(stato.ruolo === r), on: { click: function () {
+        stato.ruolo = r;
+        Array.from($('ruoli').children).forEach(function (b) { b.setAttribute('aria-pressed', String(b.textContent === r)); });
+        abilitaVia();
+      } } }));
+    });
+    $('caricamento').hidden = true; $('inizio').hidden = false;
+    abilitaVia();
+  }).catch(function () { $('caricamento').textContent = 'Errore di caricamento: controlla la connessione e ricarica la pagina.'; });
+})();
+</script>
+</body>
+</html>
